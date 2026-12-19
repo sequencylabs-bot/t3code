@@ -1,0 +1,13 @@
+import { RadioIndicator } from "../../components/ui/RadioIndicator";
+import { ModelRowContent, type ModelRowProps } from "./ThreadSettingsRows.shared";
+
+export function ModelRow(props: ModelRowProps) {
+  return (
+    <ModelRowContent
+      {...props}
+      labelNumberOfLines={2}
+      minimumHeight={56}
+      leadingSelection={<RadioIndicator selected={props.selected} />}
+    />
+  );
+}
