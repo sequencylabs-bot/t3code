@@ -527,6 +527,10 @@ export interface OrchestratorV2Shape {
   readonly restartContinuationPending: (run: OrchestrationV2Run) => Effect.Effect<boolean>;
   /** Declined continuations emit no thread event; this still wakes waiters. */
   readonly awaitRestartContinuation: (run: OrchestrationV2Run) => Effect.Effect<void>;
+  /** A completed run is not done until its turn-end capture commits, as for queued turns. */
+  readonly checkpointCapturePending: (run: OrchestrationV2Run) => Effect.Effect<boolean>;
+  /** A failed capture writes no run update; this still wakes waiters. */
+  readonly awaitCheckpointCapture: (run: OrchestrationV2Run) => Effect.Effect<void>;
   readonly dispatch: (
     command: DispatchCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
@@ -20197,6 +20201,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ),
     awaitRestartContinuation: Effect.fn("OrchestratorV2.awaitRestartContinuation")(function (run) {
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
+    }),
+    checkpointCapturePending: Effect.fn("OrchestratorV2.checkpointCapturePending")(function (run) {
+      return awaitsCheckpointCapture(run);
+    }),
+    awaitCheckpointCapture: Effect.fn("OrchestratorV2.awaitCheckpointCapture")(function (run) {
+      return effectOutbox.awaitSettled(`effect:checkpoint.capture:${run.id}`).pipe(Effect.ignore);
     }),
     dispatch: dispatchWithReceipt,
     autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function (input) {

@@ -1322,6 +1322,9 @@ const make = Effect.gen(function* () {
       const run = latestRestartContinuation(runs, current);
       const pending =
         isTerminalRunStatus(run.status) && (yield* orchestrator.restartContinuationPending(run));
+      // As for queued turns, a completed run is done once its turn-end capture commits, so a
+      // caller that reads the workspace next sees the turn's changes.
+      const capturing = !pending && (yield* orchestrator.checkpointCapturePending(run));
       const owesOutput =
         input.untilOutput === true &&
         run.status === "completed" &&
@@ -1330,8 +1333,9 @@ const make = Effect.gen(function* () {
       return {
         run,
         pending,
+        capturing,
         settled:
-          (isTerminalRunStatus(run.status) && !pending && !owesOutput) ||
+          (isTerminalRunStatus(run.status) && !pending && !capturing && !owesOutput) ||
           (input.untilStarted === true && run.status !== "queued"),
       };
     });
@@ -1529,9 +1533,23 @@ const make = Effect.gen(function* () {
       ),
       initial.pending
         ? Stream.fromEffect(orchestrator.awaitRestartContinuation(initial.run))
-        : Stream.empty,
+        : initial.capturing
+          ? Stream.fromEffect(orchestrator.awaitCheckpointCapture(initial.run))
+          : Stream.empty,
     ).pipe(
-      Stream.mapEffect(() => readRuns.pipe(Effect.flatMap(evaluate))),
+      Stream.mapEffect(() =>
+        readRuns.pipe(
+          Effect.flatMap(evaluate),
+          // A run can complete during the wait, after the wakes above were chosen.
+          Effect.filterOrElse(
+            (current) => !current.capturing,
+            (current) =>
+              orchestrator
+                .awaitCheckpointCapture(current.run)
+                .pipe(Effect.andThen(readRuns), Effect.flatMap(evaluate)),
+          ),
+        ),
+      ),
       Stream.filter((current) => current.settled),
       Stream.runHead,
       Effect.timeoutOption(Duration.millis(Math.max(1, input.timeoutMs))),
