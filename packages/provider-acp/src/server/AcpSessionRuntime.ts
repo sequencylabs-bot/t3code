@@ -1392,8 +1392,11 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
   const commandLookupEnv = spawnExtendsEnv(options.spawn)
     ? { ...process.env, ...options.spawn.env }
     : (options.spawn.env ?? {});
+  const execHelperActive = Boolean(commandLookupEnv.T3_EXEC_HELPER?.trim());
   const linuxCgroupLease =
-    options.ownDescendantProcessGroups === true && options.processGroupPlatform === "linux"
+    !execHelperActive &&
+    options.ownDescendantProcessGroups === true &&
+    options.processGroupPlatform === "linux"
       ? yield* Effect.sync(() => {
           try {
             if (options.linuxCgroupController === null) return undefined;
@@ -1429,6 +1432,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     containedTargetCommand = resolved;
   }
   const agentScope = yield* AgentScope;
+  const scopedThreadId = (yield* AgentScopeThreadId) ?? commandLookupEnv.T3CODE_THREAD_ID;
   const scopedLaunch =
     linuxCgroupLease !== undefined
       ? undefined
@@ -1436,7 +1440,8 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           command: spawnCommand.command,
           args: spawnCommand.args,
           name: "acp",
-          threadId: yield* AgentScopeThreadId,
+          threadId: scopedThreadId,
+          cwd: options.spawn.cwd ?? options.cwd,
           env: commandLookupEnv,
         });
   // A shell launch (a Windows .cmd) keeps its command line; its scope can only hold it once it runs.

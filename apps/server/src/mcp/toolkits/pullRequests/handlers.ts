@@ -56,6 +56,7 @@ import {
   visibleThreadPullRequests,
 } from "../../../sourceControl/threadPullRequests.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import * as ExecHelper from "../../../sailbox/ExecHelper.ts";
 import * as TaskFolders from "../../../workspace/TaskFolders.ts";
 import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
@@ -1383,6 +1384,12 @@ const make = Effect.gen(function* () {
     ),
     pull_request_create: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
+        if (ExecHelper.disablePullRequestCreate()) {
+          return yield* new PullRequestForgeError({
+            detail:
+              "pull_request_create is disabled in this environment. Run `gh pr create` in your execution environment and then call `link_pull_request` with the PR URL.",
+          });
+        }
         const thread = yield* requireThread(PullRequestForgeError, undefined).pipe(
           Effect.mapError(projectUnreadable),
         );

@@ -251,7 +251,10 @@ interface AntigravityProviderOptions {
   readonly environment?: NodeJS.ProcessEnv;
   readonly stampIdentity: (snapshot: ServerProviderDraft) => Effect.Effect<ServerProvider>;
   readonly probe: Effect.Effect<
-    EffectAcpSchema.InitializeResponse & { readonly invalidatedVersion?: string },
+    EffectAcpSchema.InitializeResponse & {
+      readonly invalidatedVersion?: string;
+      readonly authenticated?: boolean;
+    },
     EffectAcpErrors.AcpError | ProviderSetupError | AntigravityProbeIncompatibility
   >;
   readonly supportsTextGeneration: Effect.Effect<boolean>;
@@ -501,7 +504,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       const { email: _previousEmail, ...auth } = draft.auth;
       const previousVersion =
         initialized?.invalidatedVersion === draft.version ? null : draft.version;
-      const authenticated = draft.auth.status === "authenticated";
+      const probeAuthenticated = initialized?.authenticated === true;
+      const authenticated = probeAuthenticated || draft.auth.status === "authenticated";
       const message =
         errorMessage ??
         (authenticated
@@ -515,6 +519,13 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           ...draft,
           auth: {
             ...auth,
+            ...(probeAuthenticated
+              ? {
+                  status: "authenticated" as const,
+                  type: options.auth?.type ?? "oauth-personal",
+                  label: options.auth?.label ?? "Google account",
+                }
+              : {}),
             // Usage access can be revoked while this check runs; a denied instance shows no address.
             ...(email && auth.status !== "unauthenticated" && !draft.usageLimits?.needsUsageAccess
               ? { email }

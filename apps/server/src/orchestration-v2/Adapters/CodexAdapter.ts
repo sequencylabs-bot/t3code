@@ -142,6 +142,7 @@ import {
   resolveAttachmentPathById,
 } from "../../attachmentStore.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import * as ExecHelper from "../../sailbox/ExecHelper.ts";
 import * as WindowsProcessEnvironment from "../../process/windowsProcessEnvironment.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
@@ -2013,8 +2014,9 @@ export const makeCodexAppServerSpawnCommand = Effect.fn(
     args: input.args,
     name: "codex",
     threadId: input.threadId,
+    cwd: input.cwd,
     env: input.env,
-    shared: true,
+    shared: !ExecHelper.isEnabled(input.env),
   });
   const spawnCommand = yield* resolveSpawnCommand(launch.command, launch.args, {
     ...(input.env === undefined ? {} : { env: input.env }),
@@ -2209,17 +2211,22 @@ export const openCodexAppServerClient: (
   const environment = {
     ...codexAppServerEnvironment(input.environment),
     ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
+    ...(ExecHelper.isEnabled(input.environment)
+      ? { [PortScanner.AGENT_THREAD_ENV]: input.threadId }
+      : {}),
   };
   const binaryPath = input.settings.binaryPath || "codex";
+  const cwd = input.runtimePolicy.cwd ?? undefined;
   const args = yield* resolveCodexAppServerArgs({
     binaryPath,
     launchArgs: resolveCodexLaunchArgs(input.settings.launchArgs, input.environment),
-    cwd: yield* HostProcess.WorkingDirectory,
+    cwd: cwd ?? (yield* HostProcess.WorkingDirectory),
     environment,
   }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
   const { command, unit } = yield* makeCodexAppServerSpawnCommand({
     command: binaryPath,
     args,
+    cwd,
     env: environment,
     threadId: input.threadId,
   }).pipe(Effect.provideService(AgentScope, agentScope));

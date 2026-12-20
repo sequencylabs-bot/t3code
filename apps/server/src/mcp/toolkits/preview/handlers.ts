@@ -31,6 +31,7 @@ import {
 } from "../../../attachmentStore.ts";
 import { resolveAttachmentRelativePath } from "../../../attachmentPaths.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as ExecHelper from "../../../sailbox/ExecHelper.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
@@ -249,6 +250,7 @@ const handlers = {
           ),
         )
     ).pipe(
+      Effect.flatMap((decoded) => ExecHelper.preparePreviewAct(action, decoded)),
       Effect.flatMap((decoded) =>
         invokeTargeted<object>(
           action,

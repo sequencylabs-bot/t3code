@@ -3443,6 +3443,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         command: lookup.success,
         args: candidate.args ?? [],
         name: "terminal",
+        threadId: session.threadId || undefined,
+        cwd: session.cwd,
         env: spawnEnv,
         survivesRestart: true,
       })

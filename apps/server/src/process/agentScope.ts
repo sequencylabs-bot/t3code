@@ -5,6 +5,7 @@ import {
   type AgentControlGroups,
   type AgentProcess,
   AgentScope,
+  type AgentScopeCommand,
   agentScopeCommand,
   type AgentScopeShape,
   type AgentSystemdScope,
@@ -20,6 +21,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ExecHelper from "../sailbox/ExecHelper.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
 import { type WindowsKillJob, windowsKillJob } from "./windowsJob.ts";
 
@@ -538,10 +540,20 @@ export const make = Effect.gen(function* () {
       args,
       name,
       threadId,
+      cwd,
       env,
       survivesRestart,
       shared,
-    }) {
+    }): Effect.fn.Return<AgentScopeCommand> {
+      const helperLaunch = ExecHelper.wrapAgentScope({
+        command,
+        args,
+        name,
+        threadId,
+        cwd,
+        env: env ?? hostEnvironment,
+      });
+      if (helperLaunch !== undefined) return helperLaunch;
       const resolved = yield* resolve(command, env ?? hostEnvironment);
       if (resolved === null) return { command, args };
       const scope = yield* systemd;

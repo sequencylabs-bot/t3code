@@ -10,6 +10,7 @@ import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ExecHelper from "../sailbox/ExecHelper.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { routineSpan } from "@t3tools/shared/observability";
@@ -110,9 +111,13 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         ),
       });
   const livenessWindowMs = options.livenessWindowMs ?? DEFAULT_LIVENESS_WINDOW_MS;
-  const endpoint = NetAddress.isInetAddress(httpServer.address)
-    ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
-    : "http://127.0.0.1/mcp";
+  const mcpOnlyPort = ExecHelper.mcpOnlyPort();
+  const endpoint =
+    mcpOnlyPort !== undefined
+      ? `http://127.0.0.1:${mcpOnlyPort}/mcp`
+      : NetAddress.isInetAddress(httpServer.address)
+        ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
+        : "http://127.0.0.1/mcp";
 
   const hashToken = (token: string) =>
     digest
