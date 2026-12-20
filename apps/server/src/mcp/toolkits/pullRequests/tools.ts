@@ -31,6 +31,7 @@ import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as ExecHelper from "../../../sailbox/ExecHelper.ts";
 import * as ToolFailures from "../../ToolFailures.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -831,7 +832,10 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutForge);
+  .annotate(
+    McpSchema.EnabledWhen,
+    () => !ExecHelper.disablePullRequestCreate() && McpInvocationContext.hiddenWithoutForge(),
+  );
 
 const UpdatePullRequestTool = Tool.make("pull_request_update", {
   description:

@@ -77,6 +77,7 @@ import {
 } from "@t3tools/provider-acp/server/adapter";
 
 import { AntigravityProviderCapabilities } from "../../provider/acp/AntigravityConfig.ts";
+import * as ExecHelper from "../../sailbox/ExecHelper.ts";
 
 const ANTIGRAVITY_IDLE_TIMEOUT_MS = 30 * 60_000;
 const ANTIGRAVITY_PROVIDER = ProviderDriverKind.make("antigravity");
@@ -173,8 +174,9 @@ export function makeAntigravityAcpAdapterFlavor(
   const makeRuntime = Effect.fn("AntigravityAdapter.makeRuntime")(
     function* (input: AcpAdapterRuntimeInput) {
       const scope = yield* Scope.fork(yield* Effect.scope);
+      const execHelperEnabled = ExecHelper.isEnabled(input.processEnvironment);
       const profileMcpLogFile =
-        profileDirectory === undefined
+        execHelperEnabled || profileDirectory === undefined
           ? undefined
           : options.path.join(
               profileDirectory,
@@ -190,7 +192,7 @@ export function makeAntigravityAcpAdapterFlavor(
           options.makeRuntime({
             ...input,
             ...(profileMcpLogFile === undefined ? {} : { profileMcpLogFile }),
-            clientFileReads: true,
+            clientFileReads: !execHelperEnabled,
             sessionSystemPromptAppend: PULL_REQUEST_LINKING_INSTRUCTIONS,
             eagerMcpServers: ["t3-code"],
           }),
@@ -333,6 +335,7 @@ export function makeAntigravityAcpAdapterFlavor(
           function* () {
             const { resumeSessionId } = input;
             if (
+              !execHelperEnabled &&
               resumeSessionId !== undefined &&
               profileDirectory !== undefined &&
               (yield* antigravitySessionBelongsToOtherWorkspace({

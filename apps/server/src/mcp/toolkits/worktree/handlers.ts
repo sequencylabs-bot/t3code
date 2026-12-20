@@ -1,6 +1,7 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Project from "../../../project/ProjectService.ts";
+import { refreshGitForThread } from "../../../sailbox/ExecHelper.ts";
 import { readThread, unavailable } from "../../threadAccess.ts";
 import * as Effect from "effect/Effect";
 
@@ -42,6 +43,7 @@ const handlers = {
   t3_worktree_handoff: McpToolAccess.actsAsCaller((input, activeRunId) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
+      yield* refreshGitForThread(scope.thread?.threadId);
       const service = yield* WorktreeMcpService.WorktreeMcpService;
       return yield* service.handoff(scope, input, activeRunId);
     }),

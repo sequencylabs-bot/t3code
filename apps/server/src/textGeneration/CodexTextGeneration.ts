@@ -13,7 +13,6 @@ import {
   type ServerProvider,
   TextGenerationError,
 } from "@t3tools/contracts";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -36,6 +35,7 @@ import {
   readCustomModelEntries,
 } from "@t3tools/shared/model";
 import { getCodexServiceTierOptionValue } from "../codexModelOptions.ts";
+import * as ExecHelper from "../sailbox/ExecHelper.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 const CODEX_TIMEOUT_MS = 180_000;
@@ -225,10 +225,12 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         ),
       );
     const listed = yield* Effect.gen(function* () {
-      const spawnCommand = yield* resolveSpawnCommand(
+      const spawnCommand = yield* ExecHelper.resolveUtilityCommand(
+        "codex",
+        input.cwd,
         input.binary,
         [...input.launchArgs, ...CODEX_NO_PLUGIN_ARGS, "mcp", "list", "--json"],
-        { env: input.env },
+        input.env,
       );
       const child = yield* commandSpawner.spawn(
         ChildProcess.make(spawnCommand.command, spawnCommand.args, {
@@ -357,7 +359,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           compareSemverVersions(strictConfigVersion, "0.161.0") >= 0);
       // A launch-arg mcp_servers={...} table replaces ours and can re-enable dotted names.
       const launchArgsSetMcpTable = execLaunchArgs.some((arg) => /\bmcp_servers\s*=/.test(arg));
-      const spawnCommand = yield* resolveSpawnCommand(
+      const spawnCommand = yield* ExecHelper.resolveUtilityCommand(
+        "codex",
+        cwd,
         binary,
         [
           "exec",
@@ -392,7 +396,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           ...imagePaths.flatMap((imagePath) => ["--image", imagePath]),
           "-",
         ],
-        { env: effectiveEnvironment },
+        env,
+        effectiveEnvironment,
       );
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
         env,

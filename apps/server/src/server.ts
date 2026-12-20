@@ -113,6 +113,7 @@ import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts"
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
+import * as ExecHelper from "./sailbox/ExecHelper.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
@@ -451,11 +452,20 @@ const layerHttpServer = Layer.unwrap(
         websocket: { perMessageDeflate: true },
       },
     );
-    const layerServe = needsLoopbackClaim(yield* HostProcess.Platform, bindHost)
-      ? Layer.effectDiscard(Effect.suspend(() => claimLoopback(httpServer!))).pipe(
-          Layer.provideMerge(layerListen),
-        )
-      : layerListen;
+    const layerMcpOnly = ExecHelper.layerMcpOnlyListener(
+      (server) =>
+        exemptLongUploadsFromRequestTimeout(
+          keepIdleConnections(guardHttpResponseWriteErrors(server)),
+        ),
+      () => httpServer,
+    );
+    const layerServe = (
+      needsLoopbackClaim(yield* HostProcess.Platform, bindHost)
+        ? Layer.effectDiscard(Effect.suspend(() => claimLoopback(httpServer!))).pipe(
+            Layer.provideMerge(layerListen),
+          )
+        : layerListen
+    ).pipe((base) => layerMcpOnly.pipe(Layer.provideMerge(base)));
     return layerServe.pipe(Layer.merge(layerSpawner), Layer.merge(layerFileSystem));
   }),
 ).pipe(

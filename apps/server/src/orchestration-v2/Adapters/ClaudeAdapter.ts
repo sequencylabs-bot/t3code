@@ -58,6 +58,7 @@ import {
   type ClaudeModelLedger,
 } from "../../provider/ClaudeTurnTokenUsage.ts";
 import { toMcpElicitationResponse } from "../../provider/CodexMcpElicitation.ts";
+import * as ExecHelper from "../../sailbox/ExecHelper.ts";
 import {
   type CanUseTool,
   type ElicitationRequest,
@@ -1828,7 +1829,9 @@ export const makeClaudeQueryRunner = (
         },
       };
       // The SDK can prepend a scope wrapper to native binaries; script entries run through node.
-      const binaryPath = queryOptions.pathToClaudeCodeExecutable;
+      const binaryPath =
+        queryOptions.pathToClaudeCodeExecutable ??
+        (ExecHelper.isEnabled(queryOptions.env) ? "claude" : undefined);
       const launch =
         binaryPath === undefined || CLAUDE_SCRIPT_EXTENSIONS.some((ext) => binaryPath.endsWith(ext))
           ? undefined
@@ -1837,6 +1840,7 @@ export const makeClaudeQueryRunner = (
               args: [],
               name: "claude",
               threadId: input.untracked ? undefined : input.threadId,
+              cwd: queryOptions.cwd,
               env: queryOptions.env,
             });
       const options =

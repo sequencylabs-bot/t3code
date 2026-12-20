@@ -107,6 +107,7 @@ import { DeferringFailedCheck } from "@t3tools/provider-core/server/managedProvi
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
 import { readProviderStatusCache, resolveProviderStatusCachePath } from "../providerStatusCache.ts";
 import { discoverAntigravitySkills, resolveAntigravityUserHome } from "./AntigravitySkills.ts";
+import * as ExecHelper from "../../sailbox/ExecHelper.ts";
 
 const DRIVER = ProviderDriverKind.make("antigravity");
 const decodeSettings = Schema.decodeSync(AntigravitySettings);
@@ -538,6 +539,7 @@ export const AntigravityDriver: ProviderDriver<
     });
     let activeObservation: AntigravityActiveObservation | undefined;
     const resolveMaintenance = Effect.gen(function* () {
+      if (ExecHelper.isEnabled(processEnvironment)) return manualAntigravityMaintenance;
       const initial = yield* managedRuntimeState;
       if (initial === undefined) return manualAntigravityMaintenance;
       // Resolving can spawn PATH probes; a disabled instance must not launch `agy`.
@@ -579,10 +581,16 @@ export const AntigravityDriver: ProviderDriver<
         updateChecksEnabled,
       ]).pipe(
         Effect.map(([catalog, state, manifestLatestVersion, checksEnabled]) => {
-          const listed = draft.models.map((model) => model.slug);
+          const seededDraft = ExecHelper.seedAntigravityModels(
+            draft,
+            catalog,
+            settings.customModels,
+            processEnvironment,
+          );
+          const listed = seededDraft.models.map((model) => model.slug);
           const snapshot = stampIdentity(
             // The manifest default can be a runtime 1.3 ID; it marks the listed model it belongs to.
-            ModelCatalog.applyModelCatalog(draft, catalog, {
+            ModelCatalog.applyModelCatalog(seededDraft, catalog, {
               family: (slug) =>
                 listed.includes(slug) ? slug : (legacyAntigravityFamily(listed, slug) ?? slug),
             }),
@@ -641,6 +649,32 @@ export const AntigravityDriver: ProviderDriver<
           operation: "configure",
           detail: authConfigIssue,
         });
+      }
+      if (ExecHelper.isEnabled(baseEnv) || ExecHelper.isEnabled(processEnvironment)) {
+        const executable: AntigravityInstallation.AntigravityExecutable = {
+          executablePath: settings.binaryPath.trim() || "agy",
+          source: "path",
+          version: null,
+          managedVersionDirectory: null,
+        };
+        const acpDirectory = path.join(profileDirectory, "antigravity-acp");
+        return {
+          executable,
+          profileMcpNames: [],
+          spawn: buildAntigravityAcpSpawnInput({
+            installation: executable,
+            profile: {
+              platform: hostPlatform,
+              geminiHome: profileDirectory,
+              acpDirectory,
+              tokenPath: path.join(acpDirectory, "token.json"),
+              browserCommand: "true",
+            },
+            cwd,
+            baseEnv,
+            auth,
+          }),
+        };
       }
       // Thread variables affect the child environment, while health and startup select the same provider executable.
       const executable = yield* installation.acquire(settings.binaryPath, processEnvironment).pipe(
@@ -993,6 +1027,9 @@ export const AntigravityDriver: ProviderDriver<
     // Health checks must not open an ACP session; PATH agy only runs a cached --version / acp --help probe.
     const probe = Effect.gen(function* () {
       yield* modelCatalog.refreshInBackground;
+      if (ExecHelper.isEnabled(processEnvironment)) {
+        return yield* ExecHelper.probeAntigravityInit(instanceId, processEnvironment);
+      }
       if (authConfigIssue !== null) {
         return yield* new ProviderSetupError({
           instanceId,
@@ -1152,7 +1189,7 @@ export const AntigravityDriver: ProviderDriver<
         ),
       ),
       probe,
-      probeUsage: usage.probe,
+      ...(ExecHelper.isEnabled(processEnvironment) ? {} : { probeUsage: usage.probe }),
       usageAccess,
       clearUsage: usage.clear,
       readAccountEmail: usage.accountEmail,

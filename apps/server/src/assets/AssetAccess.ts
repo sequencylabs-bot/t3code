@@ -70,6 +70,7 @@ import {
   type OpenMediaFile,
 } from "./MediaFile.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
+import * as ExecHelper from "../sailbox/ExecHelper.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 export const ASSET_ROUTE_PREFIX = "/api/assets";
@@ -434,11 +435,25 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
         checkedPath: input.requestedPath,
       });
     }
-    const canonicalFile = yield* resolveCanonicalFile(requestedPath).pipe(
-      Effect.mapError(
-        (cause) => new AssetWorkspaceAssetInspectionError({ resource: input.resource, cause }),
-      ),
-    );
+    const inspect = (target: string) =>
+      resolveCanonicalFile(target).pipe(
+        Effect.mapError(
+          (cause) => new AssetWorkspaceAssetInspectionError({ resource: input.resource, cause }),
+        ),
+      );
+    let canonicalFile = yield* inspect(requestedPath);
+    if (
+      !canonicalFile &&
+      input.expectedCanonicalPath === undefined &&
+      input.resource._tag === "media-file"
+    ) {
+      const staged = yield* ExecHelper.fetchFile({
+        threadId: input.resource.threadId,
+        cwd: input.workspaceRoot ?? process.cwd(),
+        path: requestedPath,
+      });
+      if (staged !== null) canonicalFile = yield* inspect(staged);
+    }
     // The workspace caller pins its containment-checked path; never follow a
     // replacement symlink to a different file during this second resolution.
     if (
