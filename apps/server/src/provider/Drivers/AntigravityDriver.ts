@@ -581,16 +581,10 @@ export const AntigravityDriver: ProviderDriver<
         updateChecksEnabled,
       ]).pipe(
         Effect.map(([catalog, state, manifestLatestVersion, checksEnabled]) => {
-          const seededDraft = ExecHelper.seedAntigravityModels(
-            draft,
-            catalog,
-            settings.customModels,
-            processEnvironment,
-          );
-          const listed = seededDraft.models.map((model) => model.slug);
+          const listed = draft.models.map((model) => model.slug);
           const snapshot = stampIdentity(
             // The manifest default can be a runtime 1.3 ID; it marks the listed model it belongs to.
-            ModelCatalog.applyModelCatalog(seededDraft, catalog, {
+            ModelCatalog.applyModelCatalog(draft, catalog, {
               family: (slug) =>
                 listed.includes(slug) ? slug : (legacyAntigravityFamily(listed, slug) ?? slug),
             }),
@@ -1358,6 +1352,11 @@ export const AntigravityDriver: ProviderDriver<
             }),
       ),
     );
+
+    // The hub runs no agy of its own to sign in through, so it asks agy for its models at start.
+    if (enabled && ExecHelper.isEnabled(processEnvironment)) {
+      yield* Effect.forkIn(refreshModels().pipe(Effect.ignore({ log: true })), driverScope);
+    }
 
     return {
       instanceId,

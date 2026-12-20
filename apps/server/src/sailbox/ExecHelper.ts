@@ -6,7 +6,6 @@ import * as NodePath from "node:path";
 
 import {
   type CheckpointScopeId,
-  type CustomModelSetting,
   type ModelCapabilities,
   type ProjectId,
   type ProviderDriverKind,
@@ -17,14 +16,11 @@ import {
   type ServerProviderModel,
   type ThreadId,
 } from "@t3tools/contracts";
-import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { providerModelsFromSettings } from "@t3tools/provider-core/server/snapshotProbe";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import type { AgentScopeCommand } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 import * as Effect from "effect/Effect";
@@ -68,7 +64,6 @@ const HOME_ENV_FOR: Record<string, string> = {
   codex: "CODEX_HOME",
   antigravity: "GEMINI_HOME",
 };
-const EMPTY_CAPS = createModelCapabilities({ optionDescriptors: [] });
 const envOf = () => process.env;
 const cwdOf = () => process.cwd();
 const helperBin = (env = process.env) => env.T3_EXEC_HELPER?.trim() || undefined;
@@ -146,13 +141,9 @@ export function wrapAgentScope(input: {
     AGENT_FOR[input.name] ??
     (input.name === "terminal" && input.threadId?.trim() ? "terminal" : undefined);
   if (!agent) return undefined;
-  return wrapCmd(
-    agent,
-    agent === "terminal" ? "terminal" : "session",
-    input.command,
-    input.args,
-    input,
-  );
+  // A launch outside a thread, such as a model refresh or text generation, runs on a utility box.
+  const mode = agent === "terminal" ? "terminal" : input.threadId?.trim() ? "session" : "utility";
+  return wrapCmd(agent, mode, input.command, input.args, input);
 }
 
 export const resolveUtilityCommand = (
@@ -541,27 +532,6 @@ export const probeAntigravityInit = Effect.fnUntraced(function* (
     },
   };
 });
-
-export function seedAntigravityModels<
-  TDraft extends {
-    readonly installed: boolean;
-    readonly models: ReadonlyArray<ServerProviderModel>;
-  },
->(
-  draft: TDraft,
-  catalog: ModelCatalog.ProviderCatalog | null | undefined,
-  customModels: ReadonlyArray<CustomModelSetting>,
-  env: NodeJS.ProcessEnv,
-): TDraft {
-  if (!isEnabled(env) || !draft.installed) return draft;
-  const base =
-    draft.models.length > 0
-      ? draft.models
-      : catalog
-        ? catalog.models.map((e) => ModelCatalog.catalogServerModel(catalog, e))
-        : [];
-  return { ...draft, models: providerModelsFromSettings(base, customModels, EMPTY_CAPS) };
-}
 
 export function layerMcpOnlyListener(
   wrapServer: (server: NodeHttp.Server) => NodeHttp.Server,
