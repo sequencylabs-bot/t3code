@@ -62,6 +62,7 @@ import {
   type CodexResetCreditsSummary,
 } from "./codexUsageLimits.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ExecHelper from "../sailbox/ExecHelper.ts";
 import packageJson from "../../package.json" with { type: "json" };
 const isCodexAppServerSpawnError = Schema.is(CodexErrors.CodexAppServerSpawnError);
 
@@ -881,6 +882,12 @@ export const probeCodexCliVersion = Effect.fn("probeCodexCliVersion")(
     readonly cwd: string;
     readonly environment?: NodeJS.ProcessEnv | undefined;
   }) {
+    if (ExecHelper.isEnabled(input.environment)) {
+      const probed = yield* ExecHelper.probe("codex", input.environment).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      return probed?.version || null;
+    }
     const environment = yield* codexProcessEnvironment(input);
     const spawnCommand = yield* resolveSpawnCommand(input.binaryPath, ["--version"], {
       env: environment,
@@ -1020,6 +1027,10 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   if (!input.codexSettings.enabled) return undefined;
   const resolvedEnvironment = providerProbeEnvironment(input.environment ?? process.env);
+  if (ExecHelper.isEnabled(resolvedEnvironment)) {
+    return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
+  }
+
   const probeTimeoutMs = resolveProviderProbeTimeoutMs(
     "codex",
     CODEX_AUTH_PROBE_TIMEOUT_MS,
@@ -1259,6 +1270,28 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
         auth: { status: "unknown" },
         message: "Codex is disabled in T3 Code settings.",
       },
+    });
+  }
+
+  if (ExecHelper.isEnabled(resolvedEnvironment)) {
+    const res = yield* ExecHelper.probeProviderStatus("codex", resolvedEnvironment, checkedAt);
+    const models = res.ok
+      ? pipe(
+          appendCustomCodexModels(
+            ExecHelper.parseCodexModels(res.codexModels, mapCodexModelCapabilities),
+            codexSettings.customModels,
+          ),
+          applyPreferredCodexDefaultModel,
+        )
+      : emptyModels;
+    return buildServerProvider({
+      presentation: CODEX_PRESENTATION,
+      enabled: codexSettings.enabled,
+      checkedAt,
+      models,
+      skills: [],
+      slashCommands: CODEX_SLASH_COMMANDS,
+      probe: res.probe,
     });
   }
 

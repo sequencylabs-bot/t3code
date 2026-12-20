@@ -25,6 +25,7 @@ import type * as Scope from "effect/Scope";
 import type * as ServerSettings from "../../serverSettings.ts";
 import type { ServerConfig } from "../../config.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import * as ExecHelper from "../../sailbox/ExecHelper.ts";
 
 export const CODEX_DRIVER_KIND = ProviderDriverKind.make("codex");
 export const CODEX_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(CODEX_DRIVER_KIND);
@@ -36,7 +37,9 @@ export const codexViewedIdlePolicy = (invalidated: Effect.Effect<void> = Effect.
 
 export const CodexProviderCapabilities = {
   sessions: {
-    supportsMultipleProviderThreadsPerSession: true,
+    get supportsMultipleProviderThreadsPerSession(): boolean {
+      return !ExecHelper.isEnabled();
+    },
     supportsModelSwitchInSession: true,
     supportsProviderSwitchingViaHandoff: true,
     supportsRuntimeModeSwitchInSession: true,

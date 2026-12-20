@@ -59,6 +59,7 @@ import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ExecHelper from "../sailbox/ExecHelper.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   EMPTY_MCP_PROVIDER_SESSION_TOOLS,
@@ -3050,6 +3051,17 @@ export const layerWithOptions = (
           startTurn: (input) =>
             busyTurn(input, () =>
               prepareTextCache(input.message.attachments).pipe(
+                Effect.andThen(
+                  ExecHelper.runBeforeTurn({
+                    driver: runtime.driver,
+                    instanceId: runtime.instanceId,
+                    threadId: input.threadId,
+                    projectId: input.appThread.projectId,
+                    providerThreadId: input.providerThread.id,
+                    runId: input.runId,
+                    cwd: input.runtimePolicy.cwd ?? input.appThread.worktreePath ?? undefined,
+                  }),
+                ),
                 Effect.andThen(agentFeedbackMode),
                 Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
                 turnMetrics("send", input.modelSelection.model),

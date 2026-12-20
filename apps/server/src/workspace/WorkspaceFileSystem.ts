@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
+import * as ExecHelper from "../sailbox/ExecHelper.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
@@ -424,7 +425,33 @@ export const make = Effect.gen(function* () {
   const readFile: WorkspaceFileSystem["Service"]["readFile"] = Effect.fn(
     "WorkspaceFileSystem.readFile",
   )(function* (input) {
-    const target = yield* resolveReadTarget(input);
+    const stageMissing = () =>
+      Realpath.pipe(
+        Effect.flatMap((resolveRealpath) =>
+          ExecHelper.stageWorkspaceTarget(input.cwd, input.relativePath, resolveRealpath),
+        ),
+      );
+
+    const target = yield* resolveReadTarget(input).pipe(
+      Effect.catchIf(
+        (error) =>
+          ExecHelper.isEnabled() &&
+          error._tag === "WorkspaceFileSystemOperationError" &&
+          error.operation === "realpath-target" &&
+          (error.cause as NodeJS.ErrnoException | undefined)?.code === "ENOENT",
+        (error) =>
+          stageMissing().pipe(
+            Effect.filterOrFail(
+              (staged) => staged !== null,
+              () => error,
+            ),
+          ),
+      ),
+      Effect.filterOrElse(
+        (resolved) => resolved.realTargetPath !== null || !ExecHelper.isEnabled(),
+        (resolved) => stageMissing().pipe(Effect.map((staged) => staged ?? resolved)),
+      ),
+    );
     const absentResult = {
       relativePath: target.relativePath,
       contents: "",

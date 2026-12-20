@@ -42,6 +42,7 @@ import * as HeadlessChrome from "./headlessChrome.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as PreviewBrowserHost from "../preview/PreviewBrowserHost.ts";
+import * as ExecHelper from "../sailbox/ExecHelper.ts";
 
 const MIB = 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * MIB;
@@ -413,6 +414,7 @@ const afterDoctype = (text: string, from: number) => {
 const inlineLocalImages = Effect.fn("HtmlRender.inlineLocalImages")(function* (
   html: string,
   localImages: boolean,
+  threadId?: ThreadId | undefined,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const references = findLocalImages(html);
@@ -426,13 +428,15 @@ const inlineLocalImages = Effect.fn("HtmlRender.inlineLocalImages")(function* (
     [...new Set(references.map((reference) => reference.path))],
     (path) =>
       Effect.gen(function* () {
-        for (const candidate of filePathCandidatesFor(path)) {
+        const candidates = filePathCandidatesFor(path);
+        for (const candidate of candidates) {
           const info = yield* fileSystem.stat(candidate).pipe(Effect.option);
           if (Option.isSome(info) && info.value.type === "File") {
             return { path, filePath: candidate, size: Number(info.value.size) };
           }
         }
-        return { path, filePath: undefined, size: undefined };
+        const staged = yield* ExecHelper.stageFirstCandidate(threadId, candidates);
+        return staged ? { path, ...staged } : { path, filePath: undefined, size: undefined };
       }),
     { concurrency: 8 },
   );
@@ -594,9 +598,13 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const readPageFile = Effect.fn("HtmlRender.readPageFile")(function* (filePath: string) {
+  const readPageFile = Effect.fn("HtmlRender.readPageFile")(function* (
+    filePath: string,
+    threadId?: ThreadId | undefined,
+  ) {
     const unreadable = new HtmlRenderFileError({ path: filePath });
-    const [primary, fallback] = filePathCandidatesFor(filePath).filter((candidate) =>
+    const effectivePath = yield* ExecHelper.stageHtmlPath(threadId, filePath);
+    const [primary, fallback] = filePathCandidatesFor(effectivePath).filter((candidate) =>
       path.isAbsolute(candidate),
     );
     if (primary === undefined) return yield* unreadable;
@@ -654,18 +662,22 @@ const make = Effect.gen(function* () {
     return HTML_DOCUMENT_START.test(html) ? html : yield* unreadable;
   });
 
-  const readSource = (input: HtmlRenderSource) =>
-    "path" in input ? readPageFile(input.path) : Effect.succeed(input.html);
+  const readSource = (input: HtmlRenderSource, threadId?: ThreadId | undefined) =>
+    "path" in input ? readPageFile(input.path, threadId) : Effect.succeed(input.html);
 
   // The bootstrap goes in first so its head scan never runs over inlined image data.
-  const inline = (html: string, localImages: boolean) =>
-    inlineLocalImages(injectHtmlRenderBootstrap(html), localImages).pipe(
+  const inline = (html: string, localImages: boolean, threadId?: ThreadId | undefined) =>
+    inlineLocalImages(injectHtmlRenderBootstrap(html), localImages, threadId).pipe(
       Effect.provideContext(services),
     );
 
-  const prepare = Effect.fn("HtmlRender.prepare")(function* (html: string, localImages: boolean) {
+  const prepare = Effect.fn("HtmlRender.prepare")(function* (
+    html: string,
+    localImages: boolean,
+    threadId?: ThreadId | undefined,
+  ) {
     yield* rejectViewportHeight(html);
-    const inlined = yield* inline(html, localImages);
+    const inlined = yield* inline(html, localImages, threadId);
     if (inlined.missing.length > 0) {
       return yield* new HtmlRenderImagesNotFoundError({ paths: inlined.missing });
     }
@@ -680,8 +692,8 @@ const make = Effect.gen(function* () {
       readonly localImages: boolean;
     },
   ) {
-    const source = yield* readSource(input);
-    const html = yield* prepare(source, input.localImages);
+    const source = yield* readSource(input, input.threadId);
+    const html = yield* prepare(source, input.localImages, input.threadId);
     // The `-html` id suffix makes the asset route serve it as a sandboxed text/html document.
     const attachmentId = createAttachmentId(input.threadId, "html");
     const filePath =
@@ -749,9 +761,9 @@ const make = Effect.gen(function* () {
     const viewerTheme =
       input.threadId === undefined ? undefined : threadViewers.previewTheme(input.threadId);
     const appearance = input.appearance ?? viewerTheme?.appearance ?? "dark";
-    const source = yield* readSource(input);
+    const source = yield* readSource(input, input.threadId);
     yield* rejectViewportHeight(source);
-    const inlined = yield* inline(source, input.localImages);
+    const inlined = yield* inline(source, input.localImages, input.threadId);
     const executable = yield* previewBrowser.executable;
     const baseTheme = htmlRenderTheme(
       appearance === "light" ? T3_CODE_LIGHT_THEME_COLORS : T3_CODE_DARK_THEME_COLORS,

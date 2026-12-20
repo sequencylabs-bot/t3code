@@ -23,6 +23,7 @@ import { parseCliArgs } from "@t3tools/shared/cliArgs";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as LaunchedChild from "../process/launchedChild.ts";
 import * as SpawnWorker from "../process/SpawnWorker.ts";
+import * as ExecHelper from "../sailbox/ExecHelper.ts";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import type {
   ModelInfo as ClaudeModelInfo,
@@ -740,6 +741,14 @@ export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnaps
 > {
   if (!claudeSettings.enabled) return machineSnapshot;
   const skills = yield* discoverClaudeSkills(claudeSettings, cwd, environment);
+  if (ExecHelper.isEnabled(environment)) {
+    return {
+      ...machineSnapshot,
+      skills,
+      slashCommands: dedupeSlashCommands([COMPACT_SLASH_COMMAND, ...machineSnapshot.slashCommands]),
+      slashCommandsPending: false,
+    };
+  }
   const fileSystem = yield* FileSystem.FileSystem;
   // A deleted worktree can never answer the probe. Pending would make clients rescan it forever.
   const cwdExists = yield* fileSystem.exists(cwd).pipe(Effect.orElseSucceed(() => true));
@@ -797,6 +806,34 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         auth: { status: "unknown" },
         message: "Claude is disabled in T3 Code settings.",
       },
+    });
+  }
+
+  if (ExecHelper.isEnabled(resolvedEnvironment)) {
+    const res = yield* ExecHelper.probeProviderStatus(
+      "claude",
+      resolvedEnvironment,
+      checkedAt,
+      (v) => formatClaudeVersionUpgradeMessage(modelCatalog, v),
+    );
+    return buildServerProvider({
+      presentation: CLAUDE_PRESENTATION,
+      enabled: claudeSettings.enabled,
+      checkedAt,
+      models: res.ok
+        ? claudeProviderModels(
+            resolveClaudeModelsForVersion(modelCatalog, res.version),
+            claudeSettings.customModels,
+          )
+        : allModels,
+      ...(res.ok
+        ? {
+            updateRequiredModels: resolveClaudeUpdateRequiredModels(modelCatalog, res.version),
+            slashCommands: [COMPACT_SLASH_COMMAND],
+            skills: [],
+          }
+        : {}),
+      probe: res.probe,
     });
   }
 
