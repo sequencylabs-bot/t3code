@@ -1,0 +1,84 @@
+name: Sailbox CLI release
+
+on:
+  push:
+    tags:
+      - "v*-sq.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (e.g. 0.1.17-sq.1)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-linux-x64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      T3CODE_TELEMETRY_CHANNEL: dev
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Resolve version
+        id: meta
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          raw="${INPUT_VERSION:-$GITHUB_REF_NAME}"
+          if [[ "$GITHUB_REF_TYPE" != "tag" && -z "$INPUT_VERSION" ]]; then
+            raw="$(node -p 'require("./apps/server/package.json").version')-sq.0"
+          fi
+          version="${raw#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || { echo "Invalid version: $raw" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/scripts...
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Build and smoke-test Linux x64 CLI archive
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          command -v patchelf >/dev/null || { sudo apt-get update && sudo apt-get install -y patchelf; }
+          node scripts/update-release-package-versions.ts "$VERSION"
+          vp run --filter t3 build
+          node scripts/apply-web-brand-assets.ts production apps/server/dist/client
+          cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/rm/linux-x64"
+          cp native/resource-monitor/target/x86_64-unknown-linux-gnu/release/t3-resource-monitor "$RUNNER_TEMP/rm/linux-x64/"
+          node apps/server/scripts/cli.ts build-exe --verbose
+          node scripts/build-cli-archive.ts --platform linux --arch x64 --version "$VERSION" --resource-monitor-dir "$RUNNER_TEMP/rm" --output-dir release-cli
+          node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$VERSION"
+          (cd release-cli && sha256sum t3-*.tar.gz) > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-cli/* SHA256SUMS --clobber
+          else
+            gh release create "$TAG" release-cli/* SHA256SUMS --title "$TAG" --generate-notes
+          fi
