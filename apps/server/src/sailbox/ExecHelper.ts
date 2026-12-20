@@ -6,28 +6,23 @@ import * as NodePath from "node:path";
 
 import {
   type CheckpointScopeId,
-  type ModelCapabilities,
   type ProjectId,
   type ProviderDriverKind,
   type ProviderInstanceId,
   ProviderSetupError,
   type ProviderThreadId,
   type RunId,
-  type ServerProviderModel,
   type ThreadId,
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import type { AgentScopeCommand } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import type * as CodexSchema from "effect-codex-app-server/schema";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
@@ -412,7 +407,6 @@ const decodeProbe = Schema.decodeUnknownEffect(
     Schema.Struct({
       version: Schema.String,
       authenticated: Schema.Boolean,
-      codexModels: Schema.optional(Schema.NullOr(Schema.Unknown)),
     }),
   ),
 );
@@ -430,81 +424,8 @@ export const probe = Effect.fn("ExecHelper.probe")(function* (
   return {
     version: p.version,
     authenticated: p.authenticated,
-    codexModels: p.codexModels ?? null,
   };
 });
-
-export const probeProviderStatus = Effect.fnUntraced(function* (
-  agent: "claude" | "codex",
-  env: NodeJS.ProcessEnv,
-  checkedAt: string,
-  versionMessage?: (version: string | null) => string | undefined,
-) {
-  const res = yield* probe(agent, env).pipe(Effect.result);
-  if (Result.isFailure(res)) {
-    const errProbe = {
-      installed: false,
-      version: null,
-      status: "error" as const,
-      auth: { status: "unknown" as const },
-      message: res.failure.message,
-    };
-    return { ok: false as const, version: null, codexModels: null as unknown, probe: errProbe };
-  }
-  const version = res.success.version || null;
-  const authed = res.success.authenticated;
-  const label = agent === "claude" ? "Claude Code" : "Codex CLI";
-  const msg = authed
-    ? versionMessage?.(version)
-    : `${label} is not signed in in the execution environment.`;
-  return {
-    ok: true as const,
-    version,
-    codexModels: res.success.codexModels,
-    probe: {
-      installed: true,
-      version,
-      status: authed ? ("ready" as const) : ("error" as const),
-      auth: { status: authed ? ("authenticated" as const) : ("unauthenticated" as const) },
-      ...(msg ? { message: msg } : {}),
-      usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" }),
-    },
-  };
-});
-
-export function parseCodexModels(
-  raw: unknown,
-  mapCaps: (model: CodexSchema.V2ModelListResponse__Model) => ModelCapabilities,
-): ReadonlyArray<ServerProviderModel> {
-  const data =
-    raw && typeof raw === "object" && "data" in raw ? (raw as { data: unknown }).data : undefined;
-  if (!Array.isArray(data)) return [];
-  return data.flatMap((item): ReadonlyArray<ServerProviderModel> => {
-    if (!item || typeof item !== "object") return [];
-    const r = item as Record<string, unknown>;
-    if (typeof r.model !== "string" || typeof r.displayName !== "string") return [];
-    const m = {
-      ...(r as unknown as CodexSchema.V2ModelListResponse__Model),
-      supportedReasoningEfforts: Array.isArray(r.supportedReasoningEfforts)
-        ? (r.supportedReasoningEfforts as CodexSchema.V2ModelListResponse__Model["supportedReasoningEfforts"])
-        : [],
-      defaultReasoningEffort:
-        typeof r.defaultReasoningEffort === "string"
-          ? (r.defaultReasoningEffort as CodexSchema.V2ModelListResponse__Model["defaultReasoningEffort"])
-          : "medium",
-    };
-    return [
-      {
-        slug: m.model,
-        name: m.displayName,
-        isCustom: false,
-        ...(m.isDefault ? { isDefault: true } : {}),
-        ...(m.inputModalities?.includes("audio") ? { supportsAudioInput: true } : {}),
-        capabilities: mapCaps(m),
-      },
-    ];
-  });
-}
 
 export const probeAntigravityInit = Effect.fnUntraced(function* (
   instanceId: ProviderInstanceId,

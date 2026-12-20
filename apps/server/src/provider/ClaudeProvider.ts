@@ -809,34 +809,6 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     });
   }
 
-  if (ExecHelper.isEnabled(resolvedEnvironment)) {
-    const res = yield* ExecHelper.probeProviderStatus(
-      "claude",
-      resolvedEnvironment,
-      checkedAt,
-      (v) => formatClaudeVersionUpgradeMessage(modelCatalog, v),
-    );
-    return buildServerProvider({
-      presentation: CLAUDE_PRESENTATION,
-      enabled: claudeSettings.enabled,
-      checkedAt,
-      models: res.ok
-        ? claudeProviderModels(
-            resolveClaudeModelsForVersion(modelCatalog, res.version),
-            claudeSettings.customModels,
-          )
-        : allModels,
-      ...(res.ok
-        ? {
-            updateRequiredModels: resolveClaudeUpdateRequiredModels(modelCatalog, res.version),
-            slashCommands: [COMPACT_SLASH_COMMAND],
-            skills: [],
-          }
-        : {}),
-      probe: res.probe,
-    });
-  }
-
   const versionProbe = yield* runClaudeCommand(
     claudeSettings,
     ["--version"],

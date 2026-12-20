@@ -882,12 +882,6 @@ export const probeCodexCliVersion = Effect.fn("probeCodexCliVersion")(
     readonly cwd: string;
     readonly environment?: NodeJS.ProcessEnv | undefined;
   }) {
-    if (ExecHelper.isEnabled(input.environment)) {
-      const probed = yield* ExecHelper.probe("codex", input.environment).pipe(
-        Effect.orElseSucceed(() => null),
-      );
-      return probed?.version || null;
-    }
     const environment = yield* codexProcessEnvironment(input);
     const spawnCommand = yield* resolveSpawnCommand(input.binaryPath, ["--version"], {
       env: environment,
@@ -1270,28 +1264,6 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
         auth: { status: "unknown" },
         message: "Codex is disabled in T3 Code settings.",
       },
-    });
-  }
-
-  if (ExecHelper.isEnabled(resolvedEnvironment)) {
-    const res = yield* ExecHelper.probeProviderStatus("codex", resolvedEnvironment, checkedAt);
-    const models = res.ok
-      ? pipe(
-          appendCustomCodexModels(
-            ExecHelper.parseCodexModels(res.codexModels, mapCodexModelCapabilities),
-            codexSettings.customModels,
-          ),
-          applyPreferredCodexDefaultModel,
-        )
-      : emptyModels;
-    return buildServerProvider({
-      presentation: CODEX_PRESENTATION,
-      enabled: codexSettings.enabled,
-      checkedAt,
-      models,
-      skills: [],
-      slashCommands: CODEX_SLASH_COMMANDS,
-      probe: res.probe,
     });
   }
 
