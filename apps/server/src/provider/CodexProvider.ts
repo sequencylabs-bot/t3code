@@ -38,7 +38,6 @@ import {
 } from "@t3tools/contracts";
 
 import { codexModelFamily, createModelCapabilities } from "@t3tools/shared/model";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
   codexAppServerArgs,
   codexUsesStrictConfig,
@@ -679,10 +678,12 @@ export const withCodexAppServerClient = Effect.fn("withCodexAppServerClient")(fu
     catch: (cause) => new CodexErrors.CodexAppServerSpawnError({ cause }),
   });
   const environment = yield* codexProcessEnvironment(input);
-  const spawnCommand = yield* resolveSpawnCommand(
+  const spawnCommand = yield* ExecHelper.resolveUtilityCommand(
+    "codex",
+    input.cwd,
     input.binaryPath,
     yield* resolveCodexAppServerArgs(input),
-    { env: environment, extendEnv: true },
+    environment,
   );
   const child = yield* spawner
     .spawn(
@@ -883,10 +884,13 @@ export const probeCodexCliVersion = Effect.fn("probeCodexCliVersion")(
     readonly environment?: NodeJS.ProcessEnv | undefined;
   }) {
     const environment = yield* codexProcessEnvironment(input);
-    const spawnCommand = yield* resolveSpawnCommand(input.binaryPath, ["--version"], {
-      env: environment,
-      extendEnv: true,
-    });
+    const spawnCommand = yield* ExecHelper.resolveUtilityCommand(
+      "codex",
+      input.cwd,
+      input.binaryPath,
+      ["--version"],
+      environment,
+    );
     const result = yield* spawnAndCollect(
       input.binaryPath,
       ChildProcess.make(spawnCommand.command, spawnCommand.args, {

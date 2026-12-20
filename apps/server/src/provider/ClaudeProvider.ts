@@ -24,7 +24,6 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as LaunchedChild from "../process/launchedChild.ts";
 import * as SpawnWorker from "../process/SpawnWorker.ts";
 import * as ExecHelper from "../sailbox/ExecHelper.ts";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import type {
   ModelInfo as ClaudeModelInfo,
   Options as ClaudeQueryOptions,
@@ -245,11 +244,16 @@ const CLAUDE_CAPABILITIES_PROBE_SETTING_SOURCES = [
  * process launcher and enters the cwd in the child.
  */
 function spawnClaudeProbeThroughLauncher(launch: LaunchedChild.Spawn) {
-  return ({ command, args, cwd, env, signal }: ClaudeSpawnOptions) =>
+  return ({ command, args, cwd, env, signal }: ClaudeSpawnOptions) => {
+    const wrapped = ExecHelper.wrapAgentScope({ command, args, name: "claude", cwd, env });
     // The probe ignores stderr.
-    launch(command, args, { cwd, env, signal, stdio: ["pipe", "pipe", "ignore"] }) as ReturnType<
-      NonNullable<ClaudeQueryOptions["spawnClaudeCodeProcess"]>
-    >;
+    return launch(wrapped?.command ?? command, wrapped?.args ?? args, {
+      cwd,
+      env,
+      signal,
+      stdio: ["pipe", "pipe", "ignore"],
+    }) as ReturnType<NonNullable<ClaudeQueryOptions["spawnClaudeCodeProcess"]>>;
+  };
 }
 
 /** Windows runs CreateProcess on the calling thread, so the probe launches from a launcher thread. */
@@ -561,10 +565,9 @@ const probeClaudeCapabilities = (
   return Effect.gen(function* () {
     const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
     const launchAuthEnv = yield* readClaudeLaunchArgAuthEnv(claudeSettings);
-    const executablePath = yield* resolveClaudeSdkExecutablePath(
-      claudeSettings.binaryPath,
-      claudeEnvironment,
-    );
+    const executablePath = ExecHelper.isEnabled(claudeEnvironment)
+      ? claudeSettings.binaryPath
+      : yield* resolveClaudeSdkExecutablePath(claudeSettings.binaryPath, claudeEnvironment);
     const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
     // Workspace and usage-only probes discard models; the machine probe refreshes the shared cache.
     const graceMs = includeSettings
@@ -596,7 +599,7 @@ const probeClaudeCapabilities = (
     const spawnVia =
       platform === "win32"
         ? "launcher-thread"
-        : platform === "linux"
+        : platform === "linux" || ExecHelper.isEnabled(claudeEnvironment)
           ? LaunchedChild.makeLaunch(yield* ChildProcessSpawner.ChildProcessSpawner)
           : undefined;
     // Load before calling the SDK: a timeout here interrupts the probe before any CLI spawns.
@@ -718,9 +721,13 @@ const runClaudeCommand = Effect.fn("runClaudeCommand")(function* (
   cwd?: string,
 ) {
   const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
-  const spawnCommand = yield* resolveSpawnCommand(claudeSettings.binaryPath, args, {
-    env: claudeEnvironment,
-  });
+  const spawnCommand = yield* ExecHelper.resolveUtilityCommand(
+    "claude",
+    cwd ?? process.cwd(),
+    claudeSettings.binaryPath,
+    args,
+    claudeEnvironment,
+  );
   const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
     env: claudeEnvironment,
     shell: spawnCommand.shell,
