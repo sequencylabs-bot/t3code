@@ -735,7 +735,8 @@ export const layerWithOptions = (
         providerThreadId?: ProviderThreadId,
         requestIdleRelease?: Deferred.Deferred<void>,
       ) {
-        const override = options.idleTimeoutMs ?? runtime.idleTimeoutMs;
+        const override =
+          options.idleTimeoutMs ?? ExecHelper.sessionIdleTimeoutMs() ?? runtime.idleTimeoutMs;
         const canResume =
           runtime.canResumeAfterRestart ??
           runtime.providerSession.capabilities.turns.supportsNativeResume === true;

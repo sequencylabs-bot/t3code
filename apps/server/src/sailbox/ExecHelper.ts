@@ -77,6 +77,12 @@ export function mcpOnlyPort(env = process.env): number | undefined {
   return n >= 1 && n <= 65_535 ? n : undefined;
 }
 
+export function sessionIdleTimeoutMs(env = process.env): number | undefined {
+  const raw = env.T3_SESSION_IDLE_TIMEOUT_MS?.trim();
+  const n = raw && /^\d+$/.test(raw) ? Number.parseInt(raw, 10) : NaN;
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}
+
 const isAllowedMcpReq = (method?: string, url?: string): boolean => {
   if (!method || !url) return false;
   const path = url.split("?", 1)[0] ?? "";
